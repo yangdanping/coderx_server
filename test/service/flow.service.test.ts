@@ -109,7 +109,7 @@ function createAtomicDatabase({
   validatedRows = lockedRows,
   activeDraftId = 71,
   activeDraftVersion = 1,
-  insertId = 90,
+  inserted = true,
   mediaInsertError = null,
   detailRow = null,
   existingImages = [],
@@ -122,7 +122,7 @@ function createAtomicDatabase({
     async execute(sql, params) {
       if (/INSERT INTO flow_post \(/i.test(sql)) {
         events.push({ type: 'insert-flow', params });
-        return [{ insertId, affectedRows: insertId ? 1 : 0 }];
+        return [[{ id: 90, inserted }]];
       }
       if (/FROM draft/i.test(sql) && /FOR UPDATE/i.test(sql)) {
         events.push({ type: 'lock-draft', params });
@@ -166,10 +166,6 @@ function createAtomicDatabase({
       return conn;
     },
     async execute(sql, params) {
-      if (/WHERE user_id = \? AND client_request_id = \?/i.test(sql)) {
-        events.push({ type: 'find-existing', params });
-        return [[{ id: 90 }]];
-      }
       if (/FROM flow_post_media fm/i.test(sql) && /INNER JOIN file f/i.test(sql) && !/WHERE fp\.id/i.test(sql)) {
         events.push({ type: 'load-existing-media', params });
         return [existingImages];
@@ -323,7 +319,7 @@ test('createFlow locks the active Flow draft before files, accepts its safe-uplo
       events.push('begin');
     },
     async execute(sql, params) {
-      if (/INSERT INTO flow_post \(/i.test(sql)) return [{ insertId: 90, affectedRows: 1 }];
+      if (/INSERT INTO flow_post \(/i.test(sql)) return [[{ id: 90, inserted: true }]];
       if (/FROM draft/i.test(sql) && /FOR UPDATE/i.test(sql)) {
         events.push({ type: 'lock-draft', params });
         return [[{ id: 71, version: 1 }]];
@@ -439,9 +435,9 @@ test('createFlow rejects missing, foreign, attached, and non-image IDs when the 
   }
 });
 
-test('idempotent retry rolls back before selecting outside the transaction, re-promotes existing media, and never consumes a newer draft', async () => {
+test('idempotent retry uses the returned Flow ID, releases the transaction before media promotion, and never consumes a newer draft', async () => {
   const existingImages = [{ id: 41, filename: '41.webp', mimetype: 'image/webp' }];
-  const { database, events } = createAtomicDatabase({ lockedRows: [], activeDraftId: 72, activeDraftVersion: 2, insertId: 0, existingImages });
+  const { database, events } = createAtomicDatabase({ lockedRows: [], activeDraftId: 72, activeDraftVersion: 2, inserted: false, existingImages });
   const promotionCalls = [];
   const service = serviceWith({
     database,
@@ -459,8 +455,8 @@ test('idempotent retry rolls back before selecting outside the transaction, re-p
 
   assert.equal(result.id, 90);
   assert.deepEqual(
-    events.slice(0, 5).map((event) => (typeof event === 'string' ? event : event.type)),
-    ['begin', 'insert-flow', 'rollback', 'release', 'find-existing'],
+    events.map((event) => (typeof event === 'string' ? event : event.type)),
+    ['begin', 'insert-flow', 'rollback', 'release', 'load-existing-media', 'detail'],
   );
   assert.equal(
     events.some((event) => event.type === 'lock-media'),
@@ -475,7 +471,7 @@ test('idempotent retry rolls back before selecting outside the transaction, re-p
 
 test('idempotent Flow retry re-enters neutral promotion so a repaired failed reservation can become ready', async () => {
   const existingImages = [{ id: 41, filename: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp', mimetype: 'image/webp' }];
-  const { database, events } = createAtomicDatabase({ lockedRows: [], activeDraftId: 72, activeDraftVersion: 2, insertId: 0, existingImages });
+  const { database, events } = createAtomicDatabase({ lockedRows: [], activeDraftId: 72, activeDraftVersion: 2, inserted: false, existingImages });
   let reservationStatus = 'failed';
   const service = serviceWith({
     database,

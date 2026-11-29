@@ -4,8 +4,8 @@ export function buildAddTagSql() {
   return 'INSERT INTO tag (name) VALUES (?) RETURNING id;';
 }
 
-export function buildGetTagByNameSql() {
-  return 'SELECT * FROM tag WHERE name = ?;';
+export function buildGetOrCreateTagSql() {
+  return 'INSERT INTO tag (name) VALUES (?) ON CONFLICT (name) DO SELECT RETURNING id;';
 }
 
 export function buildGetTagListSql() {

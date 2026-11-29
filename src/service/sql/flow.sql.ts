@@ -1,10 +1,20 @@
 import SqlUtils from '../../utils/SqlUtils.js';
 
+/**
+ * 如果动态已经发出，但客户端没收到响应，同一个用户用原来的
+ * `clientRequestId` 重试，会拿到刚才那条动态的 ID，最终只发布一条。
+ * `inserted` 为 `true` 表示本次插入了新记录，为 `false` 表示返回了已有记录。
+ */
 export function buildInsertFlowSql() {
+  // 外层 SELECT 让数据库适配器把 id 和 inserted 一起返回给服务。
   return `
-    INSERT INTO flow_post (user_id, client_request_id, content, body_text)
-    VALUES (?, ?, ?::jsonb, ?)
-    ON CONFLICT (user_id, client_request_id) DO NOTHING RETURNING id;
+    WITH resolved AS (
+      INSERT INTO flow_post (user_id, client_request_id, content, body_text)
+      VALUES (?, ?, ?::jsonb, ?)
+      ON CONFLICT (user_id, client_request_id) DO SELECT
+      RETURNING id, OLD.id IS NULL AS inserted
+    )
+    SELECT id, inserted FROM resolved;
   `;
 }
 
@@ -78,15 +88,6 @@ export function buildInsertFlowMediaSql(count: number) {
 
   const rows = Array.from({ length: count }, () => '(?, ?, ?)').join(', ');
   return `INSERT INTO flow_post_media (flow_id, file_id, position) VALUES ${rows};`;
-}
-
-export function buildFindFlowByRequestIdSql() {
-  return `
-    SELECT id
-    FROM flow_post
-    WHERE user_id = ? AND client_request_id = ?
-    LIMIT 1;
-  `;
 }
 
 function flowMediaAggregateSql() {

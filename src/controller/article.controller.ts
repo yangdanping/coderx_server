@@ -18,7 +18,7 @@ interface ArticleControllerDependencies {
   likeService: ArticleLikeService;
   fileService: FileLookup;
   historyService: Pick<HistoryService, 'addHistory'>;
-  tagService: Pick<TagService, 'getTagByName' | 'addTag'>;
+  tagService: Pick<TagService, 'getOrCreateTagId'>;
   imageRoot: string;
   videoRoot: string;
 }

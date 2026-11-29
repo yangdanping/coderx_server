@@ -342,9 +342,8 @@ test('article mutation gates run before writes and tag resolution keeps legacy o
 
   reads.push(
     [/^SELECT \* FROM article/, ['1', 7], [{ id: 1 }]],
-    [/^SELECT \* FROM tag/, ['a'], [{ id: 2, name: 'a' }]],
-    [/^SELECT \* FROM tag/, ['b'], []],
-    [/^INSERT INTO tag/, ['b'], mutation('INSERT', 3)],
+    [/^INSERT INTO tag \(name\) VALUES \(\?\) ON CONFLICT \(name\) DO SELECT RETURNING id;$/, ['a'], mutation('INSERT', 2)],
+    [/^INSERT INTO tag \(name\) VALUES \(\?\) ON CONFLICT \(name\) DO SELECT RETURNING id;$/, ['b'], mutation('INSERT', 3)],
     [/^DELETE FROM article_tag/, ['1'], mutation('DELETE')],
     [/^INSERT INTO article_tag/, ['1', 2, '1', 3], mutation('INSERT', 0, 2)],
     [/^SELECT \* FROM article/, ['1', 7], [{ id: 1 }]],

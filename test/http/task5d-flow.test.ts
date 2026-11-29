@@ -241,7 +241,8 @@ function transactionFixture(t: TestContext) {
     const [pattern, expected, rows = [], rowCount = rows.length] = step;
     assert.match(sql.trim().replace(/\s+/g, ' '), pattern);
     assert.deepEqual(params, expected);
-    const [command] = sql.trim().split(/\s+/);
+    const [keyword] = sql.trim().split(/\s+/);
+    const command = keyword === 'WITH' ? 'SELECT' : keyword;
     events.push(command);
     return { command, rows, rowCount, fields: [] };
   }
@@ -313,13 +314,13 @@ test('Flow publishes once, replays before draft or media locks, and rolls back s
   });
   const item = { ...flowItem, media, author: { ...flowItem.author, avatarUrl: `${origin}/user/7/avatar` } };
   const request = { ...payload, mediaIds: [52, 51], draft: { id: 9, version: 3 } };
-  const insert = /^INSERT INTO flow_post .* ON CONFLICT \(user_id, client_request_id\) DO NOTHING RETURNING id;/;
+  const insert = /^WITH resolved AS \( INSERT INTO flow_post .* ON CONFLICT \(user_id, client_request_id\) DO SELECT RETURNING id, OLD\.id IS NULL AS inserted \) SELECT id, inserted FROM resolved;/;
   const contentJson = JSON.stringify(content);
   const lockDraft = /^SELECT id, version FROM draft WHERE id = \$1 AND user_id = \$2 AND draft_type = 'flow'.* FOR UPDATE;/;
   const detailQuery = /^SELECT fp.id, .* WHERE fp.id = \$1;/;
   transactions.push([
     [/^BEGIN$/, undefined],
-    [insert, [7, uuid, contentJson, 'Flow fixture'], [{ id: 42 }]],
+    [insert, [7, uuid, contentJson, 'Flow fixture'], [{ id: 42, inserted: true }]],
     [lockDraft, [9, 7], [{ id: '9', version: '3' }]],
     [/^SELECT f.id FROM file f WHERE f.user_id = \$1 .* FOR UPDATE OF f;/, [7, 52, 51], [{ id: 51 }, { id: 52 }]],
     [/INNER JOIN image_meta .* f.user_id = \$1 .* f.draft_id = \$2\).* f.file_type = 'image'.* NOT EXISTS/, [7, 9, 52, 51], images.slice().reverse()],
@@ -330,26 +331,29 @@ test('Flow publishes once, replays before draft or media locks, and rolls back s
   ]);
   reads.push([detailQuery, [42], [detail]]);
   await expectJson(await send('POST', '/flow', request), 200, { data: item, code: 0 });
-  assert.deepEqual(events.splice(0), ['BEGIN', 'INSERT', 'SELECT', 'SELECT', 'SELECT', 'UPDATE', 'INSERT', 'UPDATE', 'COMMIT', 'release', ['promote', images], 'SELECT']);
+  assert.deepEqual(events.splice(0), ['BEGIN', 'SELECT', 'SELECT', 'SELECT', 'SELECT', 'UPDATE', 'INSERT', 'UPDATE', 'COMMIT', 'release', ['promote', images], 'SELECT']);
 
-  transactions.push([[/^BEGIN$/, undefined], [insert, [7, uuid, contentJson, 'Flow fixture']], [/^ROLLBACK$/, undefined]]);
+  transactions.push([
+    [/^BEGIN$/, undefined],
+    [insert, [7, uuid, contentJson, 'Flow fixture'], [{ id: 42, inserted: false }]],
+    [/^ROLLBACK$/, undefined],
+  ]);
   reads.push(
-    [/^SELECT id FROM flow_post WHERE user_id = \$1 AND client_request_id = \$2 /, [7, uuid], [{ id: 42 }]],
     [/^SELECT f.id, f.filename, f.mimetype FROM flow_post_media .* WHERE fm.flow_id = \$1 /, [42], images],
     [detailQuery, [42], [detail]],
   );
   await expectJson(await send('POST', '/flow', request), 200, { data: item, code: 0 });
-  assert.deepEqual(events.splice(0), ['BEGIN', 'INSERT', 'ROLLBACK', 'release', 'SELECT', 'SELECT', ['promote', images], 'SELECT']);
+  assert.deepEqual(events.splice(0), ['BEGIN', 'SELECT', 'ROLLBACK', 'release', 'SELECT', ['promote', images], 'SELECT']);
 
   const newUuid = '01234567-89ab-8cde-8fab-0123456789ab';
   transactions.push([
-    [/^BEGIN$/, undefined], [insert, [7, newUuid, contentJson, 'Flow fixture'], [{ id: 43 }]],
+    [/^BEGIN$/, undefined], [insert, [7, newUuid, contentJson, 'Flow fixture'], [{ id: 43, inserted: true }]],
     [lockDraft, [9, 7], [{ id: 9, version: 4 }]], [/^ROLLBACK$/, undefined],
   ]);
   await expectJson(await send('POST', '/flow', { ...request, clientRequestId: newUuid }), 409, {
     msg: 'Flow 草稿已发生变更，请重新打开编辑器后再发布', code: 409,
   });
-  assert.deepEqual(events.splice(0), ['BEGIN', 'INSERT', 'SELECT', 'ROLLBACK', 'release']);
+  assert.deepEqual(events.splice(0), ['BEGIN', 'SELECT', 'SELECT', 'ROLLBACK', 'release']);
   await expectJson(await send('GET', '/flow?pageNum=9007199254740991&pageSize=100'), 400, {
     msg: '参数错误: 分页范围无效', code: 400,
   });

@@ -52,7 +52,8 @@ test('flow SQL locks the exact active Flow draft before files and clears only it
 
 test('flow SQL builders create posts, ordered media, and read queries', () => {
   assert.match(flowSql.buildInsertFlowSql(), /INSERT INTO flow_post/i);
-  assert.match(flowSql.buildInsertFlowSql(), /ON CONFLICT \(user_id, client_request_id\) DO NOTHING RETURNING id/i);
+  assert.match(flowSql.buildInsertFlowSql(), /ON CONFLICT \(user_id, client_request_id\) DO SELECT\s+RETURNING id, OLD\.id IS NULL AS inserted/i);
+  assert.match(flowSql.buildInsertFlowSql(), /SELECT id, inserted FROM resolved;/i);
   assert.equal((flowSql.buildInsertFlowSql().match(/\?/g) || []).length, 4);
 
   assert.match(flowSql.buildInsertFlowMediaSql(2), /INSERT INTO flow_post_media \(flow_id, file_id, position\)/i);
@@ -62,10 +63,4 @@ test('flow SQL builders create posts, ordered media, and read queries', () => {
   assert.match(flowSql.buildFlowFeedSql(), /FROM flow_post fp/i);
   assert.match(flowSql.buildFlowFeedSql(), /ORDER BY fp\.create_at DESC, fp\.id DESC/i);
   assert.match(flowSql.buildFlowDetailSql(), /WHERE fp\.id = \?/i);
-});
-
-test('flow SQL finds an idempotent create result by user and client request', () => {
-  assert.match(flowSql.buildFindFlowByRequestIdSql(), /FROM flow_post/i);
-  assert.match(flowSql.buildFindFlowByRequestIdSql(), /WHERE user_id = \? AND client_request_id = \?/i);
-  assert.equal((flowSql.buildFindFlowByRequestIdSql().match(/\?/g) || []).length, 2);
 });

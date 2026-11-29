@@ -25,7 +25,7 @@ Node.js、Hono、TypeScript 7（ESM）、PostgreSQL、Socket.IO、Redis、Tiptap
 
 - Node.js 22.22.2（见 `.nvmrc`）；也支持 24.15+ 或 26+，完整范围见 `package.json#engines`
 - pnpm 12.11.2（见 `package.json#packageManager`）
-- PostgreSQL 15+
+- PostgreSQL 19+
 - FFmpeg（视频元数据和封面处理需要 `ffmpeg`、`ffprobe` 在服务进程的 PATH 中）
 - Ollama（可选，仅 AI 功能需要）
 - Redis（Socket.IO 通知订阅需要。也可用于在线状态和多实例广播）
@@ -51,7 +51,7 @@ test -e .env.development || cp .env.example .env.development
 
 ### 3. 准备数据库
 
-`migrations/` 只保存现有基础 Schema 之上的增量迁移，不是完整的数据库初始化脚本。全新环境需要先恢复 CoderX 基础 Schema，核对历史前置脚本和目标库结构，再按依赖顺序执行尚未应用的迁移；文件编号不代表已应用状态，也不保证可重复执行。具体见 [数据库迁移说明](./migrations/README.md)。
+`migrations/` 只保存现有基础 Schema 之上的增量迁移，不是完整的数据库初始化脚本。全新环境需要先恢复 CoderX 基础 Schema，核对历史前置脚本和目标库结构，再按依赖顺序执行尚未应用的迁移；文件编号不代表已应用状态，也不保证可重复执行。具体见 [数据库迁移说明](./migrations/README.md)。文章标签依赖 `tag(name)` 上的唯一约束或唯一索引。
 
 ### 4. 生成 JWT 密钥
 

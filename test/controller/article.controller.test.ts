@@ -29,7 +29,7 @@ function fixture(
         likeService: { toggleArticleLike: unused },
         fileService: { getFileByFilename: unused },
         historyService: { addHistory },
-        tagService: { getTagByName: unused, addTag: unused },
+        tagService: { getOrCreateTagId: unused },
         imageRoot: '', videoRoot: '',
         maintenance: continueRequest, verifyAuth: continueRequest, verifyStatus: continueRequest, verifyPermission: continueRequest,
       });

@@ -8,7 +8,6 @@ import type { FlowItem, FlowService as FlowServicePort, FlowServiceDependencies 
 import { DRAFT_TYPE, buildConsumeDraftSql } from './sql/draft.sql.js';
 import {
   buildClearFlowDraftMediaSql,
-  buildFindFlowByRequestIdSql,
   buildFlowDetailSql,
   buildFlowFeedSql,
   buildInsertFlowMediaSql,
@@ -220,19 +219,21 @@ export class FlowService implements FlowServicePort {
     const conn = await this.database.getConnection();
     let transactionActive = false;
     let flowId: number;
+    let inserted: boolean;
     let orderedImages: FlowPromotionImage[] = [];
-    let idempotentConflict = false;
 
     try {
       await conn.beginTransaction();
       transactionActive = true;
-      const [insertResult] = await conn.execute(buildInsertFlowSql(), [normalizedUserId, normalized.clientRequestId, JSON.stringify(normalized.content), normalized.bodyText]);
-      flowId = Number((insertResult as Pick<MutationResult, 'insertId'> | null)?.insertId || 0);
-      if (!Number.isSafeInteger(flowId) || flowId <= 0) {
-        await conn.rollback();
-        transactionActive = false;
-        idempotentConflict = true;
-      } else {
+      const [rows] = await conn.execute(buildInsertFlowSql(), [normalizedUserId, normalized.clientRequestId, JSON.stringify(normalized.content), normalized.bodyText]);
+      const [resolved] = rows as (FlowIdRow & { inserted: boolean })[];
+      flowId = Number(resolved?.id);
+      if (!Number.isSafeInteger(flowId) || flowId <= 0 || typeof resolved?.inserted !== 'boolean') {
+        throw new Error('Flow insert did not return a valid id and inserted flag');
+      }
+      inserted = resolved.inserted;
+
+      if (inserted) {
         let lockedDraftId = null;
         if (normalized.draft !== null) {
           const [activeDraftRows] = await conn.execute(buildLockActiveFlowDraftSql(), [normalized.draft.id, normalizedUserId]);
@@ -282,8 +283,10 @@ export class FlowService implements FlowServicePort {
           if (consumedCount !== 1) throw new BusinessError(DRAFT_CONFLICT_MESSAGE, 409);
         }
         await conn.commit();
-        transactionActive = false;
+      } else {
+        await conn.rollback();
       }
+      transactionActive = false;
     } catch (error) {
       if (transactionActive) {
         try {
@@ -298,12 +301,8 @@ export class FlowService implements FlowServicePort {
       conn.release();
     }
 
-    if (idempotentConflict) {
-      const [existingRows] = await this.database.execute(buildFindFlowByRequestIdSql(), [normalizedUserId, normalized.clientRequestId]);
-      const existingFlow = (existingRows as FlowIdRow[])[0];
-      if (!existingFlow) throw new Error('idempotent Flow insert returned no id and no existing row');
-      await this.promoteFlowImages(await this.loadFlowPromotionImages(existingFlow.id));
-      return this.getFlowDetail(existingFlow.id);
+    if (!inserted) {
+      orderedImages = await this.loadFlowPromotionImages(flowId);
     }
 
     await this.promoteFlowImages(orderedImages);

@@ -3,7 +3,7 @@ import {
   buildAddTagSql,
   buildDeleteUserTagOrderSql,
   buildGetExistingTagIdsSql,
-  buildGetTagByNameSql,
+  buildGetOrCreateTagSql,
   buildGetTagListExecuteParams,
   buildGetTagListSql,
   buildGetUserTagOrderSql,
@@ -58,9 +58,9 @@ export function createTagService(database: TagDatabase) {
       return result as TagInsertResult;
     },
 
-    async getTagByName(name: unknown): Promise<Tag | undefined> {
-      const [rows] = await database.execute(buildGetTagByNameSql(), [name]);
-      return (rows as Tag[])[0];
+    async getOrCreateTagId(name: unknown): Promise<number> {
+      const [result] = await database.execute(buildGetOrCreateTagSql(), [name]);
+      return (result as TagInsertResult).insertId;
     },
 
     async getTagList(offset: TagPagination, limit: TagPagination): Promise<Tag[]> {

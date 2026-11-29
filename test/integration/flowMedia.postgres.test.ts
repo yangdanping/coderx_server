@@ -302,13 +302,20 @@ test('Flow publishing enforces safe provenance, exact draft handoff, idempotency
       const articleDraftId = (await admin.query(`INSERT INTO draft (user_id, draft_type, version) VALUES ($1, 'article', 1) RETURNING id`, [ownerId])).rows[0].id;
       const editedContent = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'unsaved changes' }] }] };
       const requestId = nextRegressionRequestId();
-      const created = await regressionService.createFlow(ownerId, { clientRequestId: requestId, content: editedContent, mediaIds: [mediaId], draft: { id: draftId, version: 3 } });
+      const request = { clientRequestId: requestId, content: editedContent, mediaIds: [mediaId], draft: { id: draftId, version: 3 } };
+      const [created, concurrentRetry] = await Promise.all([
+        regressionService.createFlow(ownerId, request),
+        regressionService.createFlow(ownerId, request),
+      ]);
+      assert.equal(concurrentRetry.id, created.id);
+      assert.equal((await admin.query(`SELECT count(*)::int AS count FROM flow_post WHERE user_id = $1`, [ownerId])).rows[0].count, 1);
+      assert.equal((await admin.query(`SELECT count(*)::int AS count FROM flow_post_media WHERE flow_id = $1`, [created.id])).rows[0].count, 1);
       assert.equal(created.body, 'unsaved changes');
       assert.equal((await admin.query(`SELECT status FROM draft WHERE id = $1`, [draftId])).rows[0].status, 'consumed');
       assert.equal((await admin.query(`SELECT status FROM draft WHERE id = $1`, [articleDraftId])).rows[0].status, 'active');
       const newerDraftId = await createActiveFlowDraft(admin, ownerId, 1);
       const newerBefore = (await admin.query(`SELECT * FROM draft WHERE id = $1`, [newerDraftId])).rows[0];
-      const retried = await regressionService.createFlow(ownerId, { clientRequestId: requestId, content: editedContent, mediaIds: [mediaId], draft: { id: draftId, version: 3 } });
+      const retried = await regressionService.createFlow(ownerId, request);
       assert.equal(retried.id, created.id);
       assert.deepEqual((await admin.query(`SELECT * FROM draft WHERE id = $1`, [newerDraftId])).rows[0], newerBefore);
     });
