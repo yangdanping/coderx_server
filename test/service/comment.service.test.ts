@@ -50,7 +50,7 @@ test('getCommentList latest: pg executes pg-safe comment author SQL', async () =
     },
   });
 
-  service.getReplyPreview = async () => [];
+  service.getReplyPreviews = async () => new Map();
 
   await service.getCommentList(7, null, 1, 'latest', 2);
 
@@ -69,7 +69,7 @@ test('getCommentList hot: pg executes pg-safe hot comment SQL', async () => {
     },
   });
 
-  service.getReplyPreview = async () => [];
+  service.getReplyPreviews = async () => new Map();
 
   await service.getCommentList(7, null, 1, 'hot', 2);
 
@@ -137,21 +137,30 @@ test('getUserCommentList: returns an empty final page', async () => {
   });
 });
 
-test('getReplyPreview: pg executes pg-safe replyTo SQL with quoted reply user alias', async () => {
+test('getCommentList batches reply previews for the displayed parents and preserves reply content and order', async () => {
   const calls = [];
+  const createAt = '2024-01-01T00:00:00.000Z';
+  const parents = [13, 12, 14, 15].map(id => ({ id, content: 'comment', status: 0, createAt }));
+  const previews = [
+    { id: 22, cid: '12', content: 'first for 12', status: 0, createAt },
+    { id: 23, cid: '12', content: 'hidden', status: 1, createAt },
+    { id: 24, cid: 13, content: 'first for 13', status: 0, createAt, author: { id: 7, avatarUrl: '/user/7/avatar' } },
+  ];
   const service = loadServiceWithConnection({
-    dialect: 'pg',
     async execute(statement, params) {
       calls.push({ statement, params });
-      return [[{ id: 1, content: 'ok', status: 0 }], []];
+      return [calls.length === 1 ? parents : previews, []];
     },
   });
 
-  await service.getReplyPreview(12, 2);
+  const page = await service.getCommentList(7, null, 3, 'latest');
 
-  assert.match(calls[0].statement, /jsonb_build_object\s*\(\s*'id',\s*ru\.id/i);
-  assert.match(calls[0].statement, /LEFT JOIN\s+"user"\s+ru\s+ON\s+ru\.id\s*=\s*rc\.user_id/i);
-  assert.doesNotMatch(calls[0].statement, /JSON_OBJECT/i);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1].params, [[13, 12, 14], '2']);
+  assert.equal(page.hasMore, true);
+  assert.deepEqual(page.items.map(item => [item.id, item.replies.map(reply => reply.id)]), [[13, [24]], [12, [22, 23]], [14, []]]);
+  assert.equal(page.items[0].replies[0].author.avatarUrl, 'https://api.example/user/7/avatar');
+  assert.equal(page.items[1].replies[1].content, '评论已被封禁');
 });
 
 test('getReplies: pg executes pg-safe reply SQL with quoted reply user alias', async () => {

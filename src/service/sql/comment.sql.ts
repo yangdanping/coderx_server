@@ -109,27 +109,37 @@ export function buildUserCommentListExecuteParams(
   return [userId, limit, offset];
 }
 
-export function buildGetReplyPreviewSql() {
+/**
+ * 一页有 5 条评论时，用一次查询取回这 5 条评论的回复预览。
+ * unnest 把评论 ID 数组拆成一行一个 ID，LATERAL 让右边的子查询用上当前 ID。
+ * LIMIT 放在子查询里，所以每条评论各取前 N 条回复。
+ */
+export function buildGetReplyPreviewsSql() {
   const author = authorSelectExpr();
   const replyTo = replyToSelectExpr();
 
   return `
-    SELECT
-        c.id,
-        c.content,
-        c.status,
-        c.comment_id cid,
-        c.reply_id rid,
-        c.create_at AS "createAt",
-        ${author},
-        (SELECT COUNT(*) FROM comment_like cl WHERE cl.comment_id = c.id) likes,
-        ${replyTo}
-    FROM comment c
-    LEFT JOIN ${USER_TABLE} u ON u.id = c.user_id
-    LEFT JOIN profile p ON u.id = p.user_id
-    WHERE c.comment_id = ?
-    ORDER BY c.create_at ASC
-    LIMIT ?
+    SELECT preview.*
+    FROM unnest(?::bigint[]) AS parent(id)
+    CROSS JOIN LATERAL (
+      SELECT
+          c.id,
+          c.content,
+          c.status,
+          c.comment_id cid,
+          c.reply_id rid,
+          c.create_at AS "createAt",
+          ${author},
+          (SELECT COUNT(*) FROM comment_like cl WHERE cl.comment_id = c.id) likes,
+          ${replyTo}
+      FROM comment c
+      LEFT JOIN ${USER_TABLE} u ON u.id = c.user_id
+      LEFT JOIN profile p ON p.user_id = u.id
+      WHERE c.comment_id = parent.id
+      ORDER BY c.create_at ASC, c.id ASC
+      LIMIT ?
+    ) AS preview
+    ORDER BY parent.id, preview."createAt", preview.id;
   `;
 }
 

@@ -9,7 +9,7 @@ import {
   buildGetCommentListSql,
   buildGetCommentByIdSql,
   buildGetRepliesSql,
-  buildGetReplyPreviewSql,
+  buildGetReplyPreviewsSql,
   buildGetUserCommentListSql,
   buildGetUserCommentCountSql,
   buildUserCommentListExecuteParams,
@@ -135,16 +135,14 @@ export function createCommentService({ connection, baseURL, notificationService,
         const hasMore = comments.length > normalizedLimit;
         const items = hasMore ? comments.slice(0, normalizedLimit) : comments;
 
-        // 处理每条评论的内容和状态
-        items.forEach((comment) => {
+        // 多查的一条用来判断有没有下一页。这里只给实际展示的评论查回复。
+        const commentIds = items.map((comment) => comment.id);
+        const previewsByComment = await this.getReplyPreviews(commentIds, String(replyPreviewLimit));
+        for (const comment of items) {
           if (comment.status) {
             comment.content = '评论已被封禁';
           }
-        });
-
-        // 为每条一级评论获取前 N 条回复预览
-        for (const comment of items) {
-          comment.replies = await this.getReplyPreview(comment.id, String(replyPreviewLimit));
+          comment.replies = previewsByComment.get(String(comment.id)) ?? [];
         }
 
         // 计算下一页游标
@@ -206,26 +204,28 @@ export function createCommentService({ connection, baseURL, notificationService,
       }
     };
 
-    getReplyPreview = async (commentId: unknown, limit: string): Promise<CommentReply[]> => {
+    getReplyPreviews = async (commentIds: readonly CommentId[], limit: string): Promise<Map<string, CommentReply[]>> => {
+      const previewsByComment = new Map<string, CommentReply[]>();
+      if (commentIds.length === 0) return previewsByComment;
+
       try {
-        const statement = buildGetReplyPreviewSql();
-
-        const [rows] = await connection.execute(statement, [commentId, limit]);
-        const replies = rows as CommentReply[];
-
-        replies.forEach((reply) => {
+        const [rows] = await connection.execute(buildGetReplyPreviewsSql(), [commentIds, limit]);
+        // 数据库一次返回所有预览，按父评论 ID 分组后再放回各自的评论下面。
+        for (const reply of rows as CommentReply[]) {
           if (reply.status) {
             reply.content = '评论已被封禁';
           }
-        });
-
-        hydrateAvatarUrls(replies, baseURL);
-        return replies;
+          const commentId = String(reply.cid);
+          const previews = previewsByComment.get(commentId);
+          if (previews) previews.push(reply);
+          else previewsByComment.set(commentId, [reply]);
+        }
       } catch (error) {
-        console.error('getReplyPreview error:', error);
-        // A failed preview leaves the surrounding comment page readable.
-        return [];
+        console.error('getReplyPreviews error:', error);
+        // 预览查询失败时，页面仍能显示一级评论。
+        previewsByComment.clear();
       }
+      return previewsByComment;
     };
 
     getReplies = async (commentId: string, cursor: unknown, limit: number): Promise<CommentPage<CommentReply> & { replyCount: number | string }> => {

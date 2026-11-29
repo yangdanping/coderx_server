@@ -6,7 +6,7 @@ import {
   buildGetCommentByIdSql,
   buildGetCommentListSql,
   buildGetRepliesSql,
-  buildGetReplyPreviewSql,
+  buildGetReplyPreviewsSql,
   buildGetUserCommentListSql,
   buildUserCommentListExecuteParams,
 } from '../../src/service/sql/comment.sql.js';
@@ -59,8 +59,11 @@ test('buildUserCommentListExecuteParams: orders limit before offset', () => {
   assert.deepEqual(buildUserCommentListExecuteParams(9, 20, 10), [9, 10, 20]);
 });
 
-test('buildGetReplyPreviewSql: uses jsonb_build_object and quoted user aliases', () => {
-  const sql = buildGetReplyPreviewSql();
+test('buildGetReplyPreviewsSql: applies the limit per parent and uses quoted user aliases', () => {
+  const sql = buildGetReplyPreviewsSql();
+  assert.match(sql, /FROM unnest\(\?::bigint\[\]\) AS parent\(id\)\s+CROSS JOIN LATERAL \(/i);
+  assert.match(sql, /WHERE c\.comment_id = parent\.id\s+ORDER BY c\.create_at ASC, c\.id ASC\s+LIMIT \?\s+\) AS preview/i);
+  assert.match(sql, /ORDER BY parent\.id, preview\."createAt", preview\.id;/i);
   assert.match(sql, /jsonb_build_object\s*\(\s*'id',\s*u\.id/i);
   assert.match(sql, /jsonb_build_object\s*\(\s*'id',\s*ru\.id/i);
   assert.match(sql, /LEFT JOIN\s+"user"\s+u\s+ON\s+u\.id\s*=\s*c\.user_id/i);

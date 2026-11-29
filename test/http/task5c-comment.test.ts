@@ -223,7 +223,7 @@ test('comment paging keeps legacy defaults, sort, moderation text and reply prev
     [count, ['9'], [{ totalCount: 0 }]],
     [/ORDER BY c.create_at DESC, c.id DESC\s+LIMIT \$2$/, ['9', '-1'], new Error('negative limit')],
     [/ORDER BY hot_comments.likes DESC[\s\S]+LIMIT \$2$/, ['9', '2'], [row, { id: 6 }]],
-    [/WHERE c.comment_id = \$1\s+ORDER BY c.create_at ASC\s+LIMIT \$2$/, [5, '2'], new Error('preview unavailable')],
+    [/FROM unnest\(\$1::bigint\[\]\) AS parent\(id\)\s+CROSS JOIN LATERAL[\s\S]+LIMIT \$2/, [[5], '2'], new Error('preview unavailable')],
     [count, ['9'], [{ totalCount: 2 }]],
     [/WHERE c.comment_id = \$1[\s\S]+ORDER BY c.create_at ASC, c.id ASC\s+LIMIT \$2$/, ['5', '11'], []],
     [/SELECT COUNT\(\*\) AS "replyCount" FROM comment WHERE comment_id = \$1/, ['5'], [{ replyCount: '0' }]],
